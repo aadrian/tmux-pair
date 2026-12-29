@@ -1,0 +1,43 @@
+{:paths ["src"]
+ :tasks {test {:doc "Run tests in a bubblewrap sandbox: / read-only, empty tmpfs $HOME and /tmp, no network"
+               :task (let [home (System/getProperty "user.home")
+                           proj (str (babashka.fs/cwd))
+                           bb   (-> (java.lang.ProcessHandle/current) .info .command (.orElse "bb"))]
+                       ;; The real home is hidden, the project is visible read-only: no test can change a file
+                       ;; of this machine, and the environment is the same on every run.
+                       (shell "bwrap" "--ro-bind" "/" "/" "--tmpfs" home "--ro-bind" proj proj
+                              "--tmpfs" "/tmp" "--dev" "/dev" "--proc" "/proc"
+                              "--unshare-all" "--die-with-parent" "--new-session" "--clearenv"
+                              "--setenv" "HOME" home "--setenv" "TMUX_PAIR_SANDBOX" "1"
+                              "--setenv" "PATH" (str (babashka.fs/parent bb) ":/usr/local/bin:/usr/bin:/bin")
+                              "--setenv" "LANG" "C.UTF-8" "--setenv" "TERM" "xterm-256color"
+                              "--chdir" proj bb "test:sandboxed"))}
+         test:sandboxed
+         {:doc "Run the tests; only inside the sandbox of `bb test` (the test namespace refuses to load elsewhere)"
+          :extra-paths ["test"]
+          :requires ([clojure.test :as t] [tmux-pair.core-test])
+          :task (let [{:keys [fail error]} (t/run-tests 'tmux-pair.core-test)]
+                  (System/exit (if (pos? (+ fail error)) 1 0)))}
+         lint {:doc "Lint src and test with clj-kondo (JVM, via the :lint alias in deps.edn)"
+               :task (shell "clojure -M:lint --lint src test")}
+         install-completion
+         {:doc "Symlink the bash completion into bash-completion's user dir (lazy-loaded on the first TAB)"
+          :requires ([babashka.fs :as fs])
+          :task (let [src  (fs/absolutize "completions/tmux-pair.bash")
+                      dir  (fs/path (or (System/getenv "BASH_COMPLETION_USER_DIR")
+                                        (str (or (System/getenv "XDG_DATA_HOME")
+                                                 (str (fs/home) "/.local/share"))
+                                             "/bash-completion"))
+                                    "completions")
+                      link (fs/path dir "tmux-pair")]
+                  (cond
+                    (and (fs/sym-link? link) (= (str src) (str (fs/read-link link))))
+                    (println "Already installed:" (str link))
+                    (fs/exists? link {:nofollow-links true})
+                    (do (println "Exists, not replaced:" (str link)) (System/exit 1))
+                    :else
+                    (do (fs/create-dirs dir)
+                        (fs/create-sym-link link src)
+                        (println "Installed:" (str link) "->" (str src)
+                                 "\nNew shells complete tmux-pair; in this one: source" (str src)))))}}
+ :bbin/bin {tmux-pair {:main-opts ["-m" "tmux-pair.core"]}}}

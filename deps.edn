@@ -1,0 +1,10 @@
+;; For the IDE (Cursive/IntelliJ resolve from deps.edn, not bb.edn). All of these are built into bb,
+;; so these deps only matter to the editor and to `clojure`.
+{:paths ["src"]
+ :deps {org.babashka/cli {:mvn/version "0.12.92"}
+        babashka/fs {:mvn/version "0.5.35"}
+        babashka/process {:mvn/version "0.6.27"}}
+ :aliases {:test {:extra-paths ["test"]}
+           ;; `bb lint`, or: clojure -M:lint --lint src test
+           :lint {:replace-deps {clj-kondo/clj-kondo {:mvn/version "2026.12.07"}}
+                  :main-opts ["-m" "clj-kondo.main"]}}}
